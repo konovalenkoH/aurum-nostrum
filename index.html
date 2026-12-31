@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aurum Nostrum</title>
+<meta name="claude:search" content="A mobile treasure-hunt quest page with many riddles that unlock one after another. Players type each answer, get story-flavoured replies, and can open up to three hints per riddle. Styled as an old explorer's codex with parchment, gold ink, a wax seal and floating dust. Also known as an escape-room or scavenger-hunt app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<style>
+/* Palette: night study, candle gold, aged vellum, wax red. Layout: one narrow column, one parchment card at a time. */
+:root{
+  --night:#130f0b; --night-2:#1e1711; --vellum:#e8dab4; --vellum-2:#d6c392;
+  --ink:#2a1b0e; --gold:#d3a24b; --gold-hi:#f6dc92; --wax:#8c2a21; --moss:#6fae9c; --mist:#a89b82;
+  --display:'Cinzel','Trajan Pro',Georgia,serif; --body:'IM Fell English','Iowan Old Style',Georgia,serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--night);color:var(--vellum);font-family:var(--body);color-scheme:dark}
+body{background:radial-gradient(120% 70% at 50% -10%,#3a2a17 0%,var(--night) 60%) fixed,var(--night);overflow-x:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="dust" aria-hidden="true"></canvas>
+
+<style>
+.geo{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;opacity:.14;z-index:0}
+.geo{overflow:hidden;grid-template:100% / 100%}
+.geo svg{height:112vh;height:112dvh;width:auto;aspect-ratio:1/1;flex:none;animation:spin 240s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.vig{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(90% 80% at 50% 45%,transparent 55%,rgba(0,0,0,.55) 100%)}
+#dust{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+</style>
+<div class="geo" aria-hidden="true">
+<svg viewBox="-200 -200 400 400" fill="none" stroke="#d3a24b" stroke-width=".8">
+  <circle r="190"/><circle r="180" stroke-dasharray="2 6"/><rect x="-135" y="-135" width="270" height="270"/>
+  <rect x="-135" y="-135" width="270" height="270" transform="rotate(45)"/>
+  <circle r="135"/><circle r="95"/><circle r="40"/>
+  <path d="M0-190V190M-190 0H190M-134-134L134 134M134-134L-134 134"/>
+  <g id="ticks"></g>
+</svg>
+</div>
+<div class="vig"></div>
+
+<style>
+#app{position:relative;z-index:3;max-width:560px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:14px;
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#view{flex:1;display:flex;flex-direction:column;justify-content:flex-start;transition:opacity .5s ease,filter .5s ease,transform .5s ease}
+#view.out{opacity:0;filter:blur(5px);transform:translateY(-10px)}
+#view.in{animation:viewIn .8s cubic-bezier(.2,.7,.2,1) both}
+@keyframes viewIn{from{opacity:0;filter:blur(6px);transform:translateY(14px)}to{opacity:1;filter:none;transform:none}}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold-hi);outline-offset:3px}
+</style>
+<main id="app">
+
+<style>
+#hud{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 2px 0;opacity:0;transition:opacity .8s}
+#hud.on{opacity:1}
+.dots{display:flex;gap:1.5px;align-items:center;min-width:0}
+.dot{width:7px;height:7px;flex:none;transform:rotate(45deg);border:1px solid var(--mist);opacity:.55;transition:all .6s}
+.dot.done{background:var(--gold);border-color:var(--gold-hi);opacity:1;box-shadow:0 0 8px rgba(246,220,146,.6)}
+.dot.now{border-color:var(--gold-hi);opacity:1;animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 10px rgba(246,220,146,.9);transform:rotate(45deg) scale(1.25)}}
+.frags{display:grid;grid-template-columns:repeat(2,13px);grid-template-rows:repeat(2,13px);gap:2px;padding:3px;border:1px solid rgba(211,162,75,.5);border-radius:3px}
+.frag{background:rgba(211,162,75,.12);transition:background .8s,box-shadow .8s}
+.frag.got{background:var(--gold);box-shadow:0 0 10px rgba(246,220,146,.8)}
+.frag.pop{animation:fragPop 1.2s ease}
+@keyframes fragPop{30%{transform:scale(1.8);background:var(--gold-hi)}}
+.pz{display:grid;place-items:center;width:30px;height:30px;margin:-4px -2px -4px 0;padding:0;background:none;border:1px solid rgba(211,162,75,.45);border-radius:50%;color:var(--gold);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#rs svg{fill:none}.pz[hidden]{display:none}.pz svg{fill:currentColor}.pz:active{background:rgba(211,162,75,.2)}
+#pause{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(14,10,7,.92);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#pause.on{display:flex;animation:pin .5s ease}
+@keyframes pin{from{opacity:0}}
+#pause .pbox{text-align:center;max-width:320px;color:var(--vellum)}
+#pause .pk{font:500 12px var(--display);letter-spacing:.4em;text-transform:uppercase;color:var(--gold)}
+#pause h2{font:700 24px/1.2 var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-hi);margin:10px 0 14px}
+#pause p{font-family:var(--body);font-style:italic;margin:0 0 8px;opacity:.85}
+#pause .pt{margin:14px 0 22px;font-style:normal;font-size:14px;opacity:.7}#pause .pt b{color:var(--gold-hi)}
+#rsc{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(14,10,7,.92);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#rsc.on{display:flex;animation:pin .5s ease}
+#rsc .pbox{text-align:center;max-width:320px;color:var(--vellum)}
+#rsc .pk{font:500 12px var(--display);letter-spacing:.4em;text-transform:uppercase;color:var(--gold)}
+#rsc h2{font:700 24px/1.2 var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-hi);margin:10px 0 14px}
+#rsc p{font-family:var(--body);font-style:italic;margin:0 0 8px;opacity:.85}
+#rsc .pt{margin:14px 0 22px;font-style:normal;font-size:14px;opacity:.7}#pause .pt b{color:var(--gold-hi)}
+.ghost{margin-left:10px;height:52px;padding:0 16px;background:none;border:1px solid rgba(211,162,75,.5);border-radius:4px;color:var(--gold);font:500 12px var(--display);letter-spacing:.14em;text-transform:uppercase}
+#rsc .brow{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}#rsc .ghost{margin-left:0}
+.dwrap{display:grid;place-items:center;margin:4px 0 -2px}
+.inl{margin-top:14px;text-align:center}.inl .verse{margin:8px 0 6px}.inl .dwrap{margin:0 0 14px}
+.chap{white-space:nowrap;font:500 11px/1 var(--display);letter-spacing:.06em;color:var(--gold);text-transform:uppercase}
+</style>
+<header id="hud" aria-label="Progress">
+  <div class="dots" id="dots" role="img" aria-label="Progress"></div>
+  <div style="display:flex;align-items:center;gap:8px;flex:none"><span class="chap" id="chap"></span><button class="pz" id="pz" style="margin-left:4px" type="button" aria-label="Pause the clock" title="Pause"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg></button><button class="pz" id="rs" style="margin-left:14px" type="button" aria-label="Restart the quest" title="Restart" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 8A5.2 5.2 0 1 1 11.6 4.2"/><path d="M13.4 1.8v3.2h-3.2"/></svg></button><div class="frags" id="frags" style="margin-left:6px" role="img" aria-label="Map fragments found"><i class="frag"></i><i class="frag"></i><i class="frag"></i><i class="frag"></i></div></div>
+</header>
+
+<style>
+.card{position:relative;color:var(--ink);padding:26px 22px 24px;border-radius:5px;
+  background:
+   radial-gradient(130% 60% at 15% 0%,rgba(255,244,205,.55),transparent 60%),
+   radial-gradient(80% 50% at 90% 100%,rgba(140,80,20,.25),transparent 70%),
+   linear-gradient(180deg,var(--vellum),var(--vellum-2));
+  box-shadow:inset 0 0 50px rgba(110,60,15,.55),inset 0 0 6px rgba(70,35,5,.8),0 18px 50px rgba(0,0,0,.65),0 0 0 1px rgba(0,0,0,.6)}
+.card::before{content:"";position:absolute;inset:7px;border:1px solid rgba(90,55,20,.35);border-radius:3px;pointer-events:none}
+.card.shake{animation:shake .55s cubic-bezier(.36,.07,.19,.97)}
+@keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}
+.card.flick::after{content:"";position:absolute;inset:0;background:rgba(20,8,0,.55);border-radius:5px;animation:flick .7s ease forwards;pointer-events:none}
+@keyframes flick{0%{opacity:0}15%{opacity:1}30%{opacity:.2}45%{opacity:.8}100%{opacity:0}}
+h1.title{font:700 clamp(22px,6.6vw,30px)/1.15 var(--display);letter-spacing:.08em;text-align:center;margin:2px 0 4px;color:#3a2410}
+.rule{height:14px;margin:6px auto 16px;width:70%;background:radial-gradient(circle at 50% 50%,var(--wax) 0 3px,transparent 4px) center/14px 14px no-repeat,linear-gradient(90deg,transparent,rgba(90,50,15,.6),transparent) center/100% 1px no-repeat}
+.verse{margin:0 0 16px;text-align:center;font-style:italic;font-size:clamp(18px,5.2vw,21px);line-height:1.5}
+.verse span.l{display:block}
+.note{margin:0 0 16px;padding:10px 12px;border-left:3px solid var(--wax);background:rgba(140,42,33,.08);font-size:clamp(16px,4.6vw,18px);line-height:1.45}
+.note .who{display:block;font:700 11px/1 var(--display);letter-spacing:.2em;text-transform:uppercase;color:var(--wax);margin-bottom:6px}
+p.t{margin:0 0 14px;font-size:clamp(16px,4.6vw,18px);line-height:1.5}
+p.t b{font-weight:400;color:var(--wax);border-bottom:1px dotted var(--wax)}
+p.congrats b{font:700 .82em var(--display);letter-spacing:.1em;text-transform:uppercase;border:0;color:var(--wax)}
+.mirror{display:block;text-align:center;font:italic 15px var(--body);color:rgba(90,50,15,.55);transform:scaleX(-1);margin:0 0 12px;letter-spacing:.06em}
+.draft{display:inline-block;font:500 10px/1 var(--display);letter-spacing:.2em;text-transform:uppercase;border:1px dashed var(--wax);color:var(--wax);padding:5px 8px;margin-bottom:12px}
+</style>
+<style>
+.w{display:inline-block;opacity:0;animation:inkIn .9s cubic-bezier(.2,.7,.2,1) forwards;animation-delay:var(--d,0ms)}
+@keyframes inkIn{
+  0%{opacity:0;filter:blur(7px);transform:translateY(9px) scale(1.12);text-shadow:0 0 20px #ffd77a,0 0 5px #fff0b8}
+  55%{opacity:1;filter:blur(0);transform:none;text-shadow:0 0 14px rgba(255,190,70,.95)}
+  100%{opacity:1;filter:none;transform:none;text-shadow:0 0 0 rgba(255,190,70,0)}}
+.instant .w,.instant .tile,.instant .fade{animation:none!important;opacity:1!important;filter:none!important;transform:none!important}
+.fade{opacity:0;animation:fadeUp .8s ease forwards;animation-delay:var(--d,0ms)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.tiles{display:flex;justify-content:center;gap:10px;margin:4px 0 16px}
+.tile{width:54px;height:64px;display:grid;place-items:center;font:700 30px var(--display);color:var(--gold-hi);
+  background:linear-gradient(160deg,#3a2a17,#171007);border:1px solid var(--gold);border-radius:6px;opacity:0;
+  box-shadow:0 0 14px rgba(246,220,146,.35),inset 0 0 12px rgba(0,0,0,.7);animation:tilePop .8s cubic-bezier(.2,1.4,.4,1) forwards;animation-delay:var(--d,0ms)}
+@keyframes tilePop{0%{opacity:0;transform:scale(.4) rotate(-12deg);filter:blur(6px)}100%{opacity:1;transform:none;filter:none}}
+button.tile{cursor:pointer;transition:box-shadow .3s,border-color .3s}
+button.tile.sel{box-shadow:0 0 22px rgba(246,220,146,.9),inset 0 0 12px rgba(0,0,0,.4);border-color:var(--gold-hi);color:#fff4c4}
+</style>
+<section id="view" aria-live="polite"></section>
+
+<style>
+.ans{margin-top:18px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .8s ease,transform .8s ease}
+.ready .ans{opacity:1;transform:none;pointer-events:auto}
+.ans label{display:block;font:500 11px/1 var(--display);letter-spacing:.24em;text-transform:uppercase;color:var(--wax);margin-bottom:8px}
+.row{display:flex;gap:10px}
+.ans input{flex:1;min-width:0;height:52px;padding:0 14px;font:700 20px var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--ink);
+  background:rgba(255,248,225,.55);border:1px solid rgba(90,50,15,.6);border-radius:4px;box-shadow:inset 0 2px 8px rgba(90,50,15,.25);transition:border-color .3s,box-shadow .3s}
+.prog{text-align:center;font:700 24px var(--display);color:var(--wax);margin:2px 0 12px}
+.prog .lt{display:inline-block;margin:0 .2em}
+.prog .lt.new{animation:letterIn 1s cubic-bezier(.2,.7,.2,1) both}
+@keyframes letterIn{from{opacity:0;transform:translateY(10px) scale(.3);filter:blur(5px)}60%{transform:scale(1.3)}to{opacity:1;transform:none;filter:none}}
+.ans.one{text-align:center}
+.ans.one .row{justify-content:center}
+.ans.one input{flex:none;width:68px;padding:0;text-align:center;font-size:30px;letter-spacing:0}
+.ans.one input::placeholder{letter-spacing:0}
+.ans input::placeholder{color:rgba(90,50,15,.35);letter-spacing:.1em}
+.ans input.bad{border-color:var(--wax);box-shadow:inset 0 2px 8px rgba(140,42,33,.35),0 0 0 3px rgba(140,42,33,.25)}
+.go{height:52px;padding:0 18px;font:700 13px var(--display);letter-spacing:.16em;text-transform:uppercase;color:#2a1704;border-radius:4px;
+  background:linear-gradient(180deg,var(--gold-hi),var(--gold));box-shadow:0 3px 0 #7c5a1f,0 8px 18px rgba(0,0,0,.4);transition:transform .15s,box-shadow .15s}
+.go:active{transform:translateY(3px);box-shadow:0 0 0 #7c5a1f}
+.msg{min-height:26px;margin-top:12px;font-style:italic;font-size:clamp(16px,4.5vw,18px);line-height:1.4;color:var(--wax)}
+.msg.show{animation:msgIn .7s ease both}
+@keyframes msgIn{from{opacity:0;filter:blur(5px);transform:translateY(6px)}to{opacity:1;filter:none;transform:none}}
+</style>
+<style>
+.hints{margin-top:20px;padding-top:16px;border-top:1px solid rgba(90,50,15,.35)}
+.hints h2{margin:0 0 10px;font:500 11px/1 var(--display);letter-spacing:.24em;text-transform:uppercase;color:rgba(60,35,12,.8)}
+.hbtns{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.hbtns .hb:only-child{width:calc((100% - 16px)/3);justify-self:center}
+.hb{padding:10px 4px 9px;border:1px solid rgba(90,50,15,.55);border-radius:4px;text-align:center;background:rgba(255,248,225,.3);transition:all .3s;color:var(--ink)}
+.hb .n{display:block;font:700 15px var(--display);color:var(--wax)}
+.hb .s{display:block;margin-top:3px;font-size:13px;line-height:1.1}
+.hb[disabled]{opacity:.38;cursor:default}
+.hb.next{background:rgba(211,162,75,.35);border-color:var(--wax)}
+.hb.used{background:rgba(90,50,15,.16)}
+.hb.glow{animation:glow 1.6s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 14px rgba(211,162,75,.95)}}
+.hlist{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.hint{padding:11px 13px;border:1px dashed rgba(90,50,15,.6);border-radius:4px;background:rgba(255,248,225,.4);font-size:clamp(16px,4.5vw,18px);line-height:1.45}
+.hint .hh{display:block;font:700 10px/1 var(--display);letter-spacing:.2em;text-transform:uppercase;color:var(--wax);margin-bottom:6px}
+.lantern{display:inline-block;width:8px;height:12px;margin-right:6px;border-radius:50% 50% 50% 50%/65% 65% 35% 35%;background:radial-gradient(circle at 50% 70%,#fff2b0,#f1a93a 60%,transparent 70%);animation:flame .35s infinite alternate}
+@keyframes flame{from{transform:scale(1,.9) rotate(-4deg)}to{transform:scale(1.1,1.1) rotate(4deg)}}
+.tool{margin-top:18px}
+.tbtn{width:100%;padding:11px 12px;border:1px solid rgba(90,50,15,.55);border-radius:4px;font:500 12px var(--display);letter-spacing:.16em;text-transform:uppercase;color:var(--ink);background:rgba(255,248,225,.3)}
+.wheel{margin-top:10px;padding:12px 10px;background:linear-gradient(180deg,#241a10,#150f08);border-radius:6px;border:1px solid var(--gold);color:var(--vellum);overflow:hidden;max-height:0;opacity:0;padding-top:0;padding-bottom:0;transition:max-height .7s ease,opacity .6s,padding .6s}
+.wheel.open{max-height:520px;opacity:1;padding-top:12px;padding-bottom:12px}
+.wheel p{margin:0 0 10px;font-size:15px;line-height:1.4;color:var(--mist)}
+.wctl{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:10px}
+.wctl button{width:44px;height:44px;border-radius:50%;border:1px solid var(--gold);font:700 20px var(--display);color:var(--gold-hi);background:#2b1f12}
+.wctl output{min-width:96px;text-align:center;font:700 14px var(--display);letter-spacing:.14em;color:var(--gold-hi)}
+.grid{display:grid;grid-template-columns:repeat(13,1fr);gap:2px;margin-bottom:8px}
+.grid span{aspect-ratio:1/1.1;display:grid;place-items:center;font:700 clamp(11px,3.4vw,15px) var(--display);border-radius:3px;transition:background .3s,color .3s}
+.grid .o{color:var(--gold-hi);background:rgba(211,162,75,.16)}
+.grid .p{color:var(--vellum);background:rgba(255,255,255,.06)}
+.grid .hl{background:var(--gold);color:#241504;box-shadow:0 0 10px rgba(246,220,146,.8)}
+</style>
+<style>
+.compass{display:block;width:96px;height:96px;margin:2px auto 10px}
+.needle{transform-origin:60px 60px;animation:wob 4.2s ease-in-out infinite}
+.compass.lock .needle{animation:none;transform:rotate(0);transition:transform .9s cubic-bezier(.2,1.6,.4,1)}
+@keyframes wob{0%,100%{transform:rotate(-26deg)}30%{transform:rotate(30deg)}60%{transform:rotate(-12deg)}}
+.seal{width:112px;height:112px;margin:8px auto 14px;display:block;filter:drop-shadow(0 8px 14px rgba(0,0,0,.5))}
+.seal.drop{animation:stamp .9s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes stamp{0%{transform:scale(2.4) rotate(-25deg);opacity:0}60%{transform:scale(.92) rotate(3deg);opacity:1}100%{transform:none}}
+.reward{margin:6px 0 16px;padding:10px 12px;text-align:center;border:1px solid var(--wax);color:var(--wax);font:700 12px/1.5 var(--display);letter-spacing:.14em;text-transform:uppercase}
+.center{text-align:center}
+.reward .dname{display:inline-block;margin-top:6px;font-size:22px;letter-spacing:.2em;color:#5a1710;text-shadow:0 0 12px rgba(211,162,75,.8)}
+.stat{display:flex;justify-content:center;gap:22px;margin:4px 0 18px;font:500 12px var(--display);letter-spacing:.16em;text-transform:uppercase;color:#4b3018}
+.stat b{display:block;font-size:24px;color:var(--wax);margin-top:4px}
+.intro{text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px;margin:auto 0;padding:18px 0}
+.intro .kicker{font:500 12px var(--display);letter-spacing:.4em;text-transform:uppercase;color:var(--gold)}
+.intro h1{margin:0;font:700 clamp(30px,10vw,46px)/1.05 var(--display);letter-spacing:.06em;color:var(--gold-hi);text-shadow:0 0 30px rgba(246,220,146,.35)}
+.intro .sub{margin:0;color:var(--mist);font-style:italic;font-size:18px}
+.intro .greet{margin:0;font-size:clamp(19px,5.6vw,23px);line-height:1.5;color:var(--vellum)}
+.intro .greet b{font:500 .8em var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--gold-hi);font-weight:500}
+.sealbtn{width:132px;height:132px;border-radius:50%;margin-top:10px;animation:breathe 3s ease-in-out infinite}
+.sealbtn:active{transform:scale(.94)}
+@keyframes breathe{50%{filter:drop-shadow(0 0 22px rgba(246,150,70,.8));transform:scale(1.04)}}
+.tap{font:500 11px var(--display);letter-spacing:.3em;text-transform:uppercase;color:var(--gold)}
+#foot{margin-top:auto;padding-top:16px;text-align:center;font-size:13px;color:rgba(168,155,130,.7)}
+#foot summary{cursor:pointer;list-style:none;display:inline-block;padding:8px 10px}
+#foot .jump{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:6px 0}
+#foot .jump button{min-width:36px;height:34px;padding:0 10px;border:1px solid rgba(168,155,130,.5);border-radius:17px;font:500 12px var(--display);color:var(--mist);white-space:nowrap}
+#foot .jump button.cur{border-color:var(--gold-hi);color:var(--gold-hi);background:rgba(211,162,75,.18)}
+#foot .jump .rst{padding:0 12px}
+#foot .jump .dst{border-style:solid;color:var(--moss);border-color:rgba(111,174,156,.6)}
+#foot .jump .todo{border-style:dashed;border-color:#e0a63e;color:#e0a63e}
+#foot .jump .off{opacity:.4;cursor:default;border-style:dotted}
+#foot .legend{margin:2px 0 6px;font-size:12px;line-height:1.6;color:rgba(168,155,130,.85)}
+#foot .legend i{display:inline-block;width:18px;height:10px;border-radius:5px;margin:0 5px 0 12px;vertical-align:-1px;border:1px solid rgba(168,155,130,.6)}
+#foot .legend .l1{border-style:dashed;border-color:#e0a63e}
+#foot .legend .l2{border-color:rgba(111,174,156,.7)}
+#foot .legend .l3{border-style:dotted;opacity:.6}
+</style>
+</main>
+
+<script>
+/* ---------- content ---------- */
+// Step 1 (mirror note) is played offline. The page starts at step 2 (the book ornament).
+const FRAG_POS = [0,2,3,1];   // fragment order -> grid cell (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right): I top-left, II bottom-left, III bottom-right, IV top-right
+const FRAGMENT_AT = {3:0, 6:1, 8:2, 9:3};            // stage number -> map fragment index
+const ROMAN = ['','I','II','III','IV','V','VI','VII','VIII','IX','X'];
+const WRONG = [
+  "The stones stay silent. Look again, brave explorers.",
+  "A faint rumble, but no door opens. Try another word.",
+  "The ink flickers and fades. Think once more.",
+  "Even Caesar's first cipher went wrong now and then. Try again!",
+  "The old lock sighs. That is not the word it waits for.",
+  "Dust trickles from the ceiling. The Codex disagrees.",
+  "A bat flaps out of the dark. Hmm, not that one.",
+  "Da Vinci scribbled out half his ideas. Cross this one out and try another!",
+  "The compass spins in circles. Check your steps, Explorer.",
+  "Not yet! Every great adventurer fails a few times before finding the treasure.",
+  "The torch gutters. Whisper it again, a little differently.",
+  "The Codex hums quietly. Keep thinking, you are on the trail."
+];
+const EMPTY = "The lock cannot hear silence. Whisper a word!";
+const NUDGE = "Stuck? A hint lantern is glowing below.";
+const GENERIC_WIN = [
+  "The seal cracks and a cold breeze escapes the page. Well done, explorers!",
+  "Click! Somewhere, a hidden gear turns. The trail goes on.",
+  "The Codex glows warm in your hands. That was the word!"
+];
+
+const S = {};   // stages by number
+S[4] = {
+  title:'THE TOWER OF TIME',
+  blocks:[
+    {k:'verse', lines:['I have a face but I cannot sneeze.','I have hands but I cannot clap.','I stand above the whole town, and I never stop counting.','Find me, and read the answer I wear: four numbers, not for telling the time.']},
+    {k:'p', text:'Add up all four numbers. Keep adding the digits of your answer until you have **ONE** single number. This is your Key.'},
+    {k:'p', text:'Julius Caesar once sent secret messages to his legions by shifting every letter along the alphabet. We call it the **Caesar cipher**. Use it now.'},
+    {k:'p', text:'Below is a scrambled message from the Romans. Move each letter **BACK** along the alphabet, as many steps as your Key.'},
+    {k:'cipher', letters:'SHRL'}
+  ],
+  tool:'caesar',
+  answers:['TEFLRQ==','VEhFTEFLRQ=='],
+  near:{ '7':"Yes, that is your Key! Now use it on the four letters below.",
+         'SEVEN':"Yes, that is your Key! Now use it on the four letters below.",
+         '16':"Almost your Key. Keep adding until only ONE digit is left.",
+         '1870':"Those are the four numbers! Now add them up until one digit is left." },
+  hints:[
+    {name:'A Whisper', text:'Look UP. The highest round face in this place wears more numbers than the hours.'},
+    {name:'A Clue', text:'Use zoom to find the numbers you need.'},
+    {name:'A Torch', text:'Add 1 + 8 + 7 + 0. You will get two digits, so add those two together as well. That single digit is your Key.'}
+  ],
+  win:{title:'The Seal Cracks', text:'LAKE! Calm water, still as a mirror. That is your next stop. Hurry, explorers: a message is waiting for you there.', reward:'Next stop<br><span class="dname">The Lake</span>'}
+};
+/* Step 2: look at the tree again; an ornament shows a book cover. Answer: the book title. */
+S[2] = {
+  title:'LOOK AGAIN',
+  blocks:[
+    {k:'verse', lines:["Great explorers look twice, it's true,",'So look again, and look anew.','Search the tree from end to end,','Come closer, closer, dear friends.','Among the baubles, bright and bold,','One hides a secret, still untold.']}
+  ],
+  answers:["VElNRUhVTlRFUlM=", "VElNRUhVTlRFUg==", "VEhFVElNRUhVTlRFUlM="],
+  hints:[
+    {name:'A Whisper', text:'It hides among familiar shapes, but inside it keeps the answer.'},
+    {name:'A Clue', text:'A Christmas craft is hidden deep within the tree.'},
+    {name:'A Torch', text:'A bedtime story holds the answer to unseal the riddle.'}
+  ],
+  win:{title:'Time Hunters!', text:'Yes! A true time hunter always reads the whole book. Open it, and look inside. Its pages are hiding words for you.'}
+};
+/* Step 3: search the book for hidden words. Answer: GARDEN. Then the poem about the metal detector and the buried treasure. */
+S[3] = {
+  inline:true,
+  keepTitle:true,
+  title:'THE BOOK CIPHER',
+  blocks:[
+    {k:'verse', lines:['Every great code hides inside a book.']},
+    {k:'p', text:'The old time hunters hid their secrets in the pages of the books. Each secret was a group of numbers: a **page**, a **line** and a **letter**. This trick is called a **book cipher**.'},
+    {k:'p', text:'Open the book you found, follow the numbers, and write down every **letter** you find. Together, the letters will tell you where to go next.'}
+  ],
+  answers:["R0FSREVO", "VEhFR0FSREVO", "WUFSRA==", "QkFDS1lBUkQ=", "QkFDS0dBUkRFTg=="],
+  hints:[
+    {name:'A Whisper', text:'The Vikings will tell you the answer.'}
+  ],
+  win:{title:'The Sleeping Treasure', text:'Yes, the garden! Listen closely, explorers:',
+    verse:['The garden keeps its secrets well.','Somewhere beneath the grass, something waits in the dark.'],
+    reward:'Next stop<br><span class="dname">The Garden</span>'}
+};
+/* Riddle V: at the Suzuki garage on Love Lane. The sign says "Platinum". */
+S[7] = {
+  title:'THE METAL OF KINGS',
+  blocks:[
+    {k:'verse', lines:['Alchemists dreamed of turning lead into gold.','Gold wins first place, silver is second, bronze is third.','But I am a shining metal, rarer and more precious than all of them. Kings and jewellers treasure me.']},
+    {k:'verse', lines:['Turn slowly around and read every sign.','One of them wears my name. What am I?']}
+  ],
+  answers:["UExBVElOVU0=","VEhFUExBVElOVU0="],
+  hints:[
+    {name:'A Whisper', text:'A familiar place will point to me.'},
+    {name:'A Clue', text:'Here, helping wheels are for sale. Look up: I stand above the place.'}
+  ],
+  win:{title:'Platinum!', text:'Yes, platinum, the metal that outshines gold. But every good explorer knows that treasure hides behind something shiny. What is this platinum hiding?'}
+};
+/* Riddle VI: the answer is the car; the next map fragment waits inside it. */
+S[8] = {
+  title:'WHAT PLATINUM HIDES',
+  blocks:[
+    {k:'verse', lines:['My round shoes can spin and roll,','I have bright eyes and purring soul.']}
+  ],
+  answers:["Q0FS","VEhFQ0FS","T1VSQ0FS","QVVUTw==","QVVUT01PQklMRQ==","VkVISUNMRQ=="],
+  hints:[
+    {name:'A Clue', text:'Think about how you travelled here today.'}
+  ],
+  win:{title:'The Treasure Rides Along', text:'Yes, the car! Run back and search it carefully. The next piece of the map is hidden inside.'}
+};
+/* Step 11: at Dobbies. An instruction in verse, no answer; the player taps Onward when done. */
+S[9] = {
+  task:true, keepTitle:true, title:'THE KIND WORD',
+  blocks:[
+    {k:'verse', lines:['Wander slowly where flowers bloom,','Every petal, sweet perfume.','Sip your coffee, warm and sweet,','Enjoy your day and your sweetest treat.','Speak with kindness, smile, be fair:','A door may open, who knows where?']}
+  ],
+  answers:[], hints:[]
+};
+/* Step 13: the safe under the tree. The code is entered on the real safe; the player taps the button when it opens. */
+S[11] = {
+  keepTitle:true, title:'THE GOLDEN DOOR', label:'Enter the code', ph:'Code...', numeric:true, goText:'Open',
+  blocks:[
+    {k:'verse', lines:['The journey ends where it began,',"Beneath the tree, as the map's plan.",'Four numbers guard the golden door,','Put them in order, and seek no more.','Enter the code, with a steady hand,','And Aurum Nostrum is yours, so grand!']}
+  ],
+  answers:['MTMwMQ=='],   /* safe code 1301 */
+  hints:[]
+};
+/* Step 6: map puzzle, finger route. Preview: only the first stanza (letter L) so far. Hints and win are temporary. */
+S[5] = {
+  keepTitle:true, title:'FOLLOW THE MAP', intro:"It's cold outside. Find the salt of the sea and solve the next puzzle in the warm and cozy place.", label:'Find the letter', ph:'?', maxlen:1, goText:'Unseal',
+  parts:[
+    {ans:'L', lines:['Find the point, your last reply,','To the start, the south-east way will guide your eye.','Trace the symbol from the crossroads, big and wide,',"Over the water, to the circle's side."]},
+    {ans:'O', lines:['From the circle, north you go,','Three parallels, not fast, not slow.','Then turn to the east, and look with care:','The symbol you need is waiting there.']},
+    {ans:'V', lines:['Find the great circle, look around,','A branch to the north-west can be found.','Trace its reflection, mirror-true,','And draw them both: the symbol will appear for you.']},
+    {ans:'E', lines:['Back at the great circle, start anew,','White way south-west, follow it through.','Six parallels down, to the crossroads you go,','South-east, before the park path, the last symbol will show.']}
+  ],  /* The answer is the four letters L, O, V, E. Win text is temporary. */
+  hints:[],
+  win:{title:'LOVE', text:'L, O, V, E! The map was whispering a word, and it is the best treasure of all. Onward, explorers!'}
+};
+/* Step 7: the Don and the Donets (answer MAMA). Hints and win text are drafts. */
+S[6] = {
+  title:'TWO RIVERS',
+  blocks:[
+    {k:'verse', lines:['The Don and the Donets, far apart,','Both heard the first word that a child learns by heart.','In both of those languages, it sounds the same,',"It's the softest, most loving, most precious name."]}
+  ],
+  answers:['TUFNQQ==','TUFNTUE='],
+  hints:[
+    {name:'A Clue', text:'Think of the very first word a baby says.'}
+  ],
+  win:{title:'Mama!', text:'Yes, the softest word in every language! Now look at your map again. Another mark is waiting for you.'}
+};
+for (let n=1;n<=11;n++){
+  if (S[n]) continue;
+  S[n] = { draft:true, title:'RIDDLE '+ROMAN[n],
+    blocks:[{k:'p', text:'This riddle is still being written. For the preview, whisper the word **GO** to move on.'}],
+    answers:['R08='],
+    hints:[{name:'A Whisper',text:'Hint one will whisper from here.'},{name:'A Clue',text:'Hint two will be clearer.'},{name:'A Torch',text:'Hint three will nearly say it.'}],
+    win:null };
+}
+
+/* Destination checks: after riddle N is solved, players type the place they are heading to. Not counted as riddles. */
+S[3].dest = {
+  title:'SET YOUR COURSE',
+  hints:[
+    {name:'A Whisper', text:'Trust all your senses. The imperfection will be your key.'},
+    {name:'A Clue', text:'Close your eyes. The mark will be found by touch.'}
+  ],
+  prompt:'You dug up the buried treasure! Where does it lead you next?',
+  answers:["Q0hVUkNI","VEhFQ0hVUkNI","UEFSSVNIQ0hVUkNI","U1RKT0hO","U1RKT0hOUw==","U1RKT0hOU0NIVVJDSA==","U1RKT0hOQkFQVElTVA==","U1RKT0hOVEhFQkFQVElTVA==","U1RKT0hOVEhFQkFQVElTVENIVVJDSA==","U1RKT0hOQkFQVElTVENIVVJDSA=="],
+  place:'The Church',
+  win:{title:'Course Set', text:'Yes! You read the trail correctly. The needle steadies and points true. Off you go, explorers!'}
+};
+/* After the riddle at the Roman wall (riddle IV): course check for Love Lane. */
+S[6].dest = {
+  title:'SET YOUR COURSE',
+  hints:[
+    {name:'A Clue', text:'The name of the street will give you a key.'}
+  ],
+  prompt:"A mother's hands hold the next piece of the map. Take it and find your way ahead.",
+  answers:["TE9WRUxBTkU=","VEhFTE9WRUxBTkU="],
+  place:'Love Lane',
+  win:{title:'Course Set', text:'Yes! You read the map correctly. The needle steadies and points true. Off you go, explorers!'}
+};
+/* After riddle VI (the car): the map piece shows the next place, Dobbies. */
+S[8].dest = {
+  title:'SET YOUR COURSE',
+  prompt:'The car was guarding a piece of the map the whole time. Where does it lead you now?',
+  answers:["RE9CQklFUw==","RE9CQklF","VEhFRE9CQklFUw==","RE9CQklFU0dBUkRFTkNFTlRSRQ==","RE9CQklFU0dBUkRFTkNFTlRFUg==","R0FSREVOQ0VOVFJF","R0FSREVOQ0VOVEVS"],
+  place:'Dobbies',
+  win:{title:'Course Set', text:'Yes! You read the map correctly. The needle steadies and points true. Off you go, explorers!'}
+};
+/* Course check: the mark on the finished map points home. */
+S[10] = {
+  isCheck:true, title:'', blocks:[], answers:[], hints:[],
+  dest:{
+    title:'SET YOUR COURSE',
+    prompt:'The map is complete! Follow it!',
+    answers:["SE9NRQ==", "T1VSSE9NRQ==", "TVlIT01F", "SE9VU0U=", "VEhFSE9VU0U=", "T1VSSE9VU0U="],
+    place:'Home',
+    win:{title:'Course Set', text:'Yes! You read the map correctly. The needle steadies and points true. Off you go, explorers!'}
+  }
+};
+const WRONG_DEST = [
+  "The needle shivers and swings away. Not there yet, but you are a brave crew. Try again!",
+  "The old map shows no such place. Every great explorer reads the trail twice. Try once more!",
+  "The compass spins in circles. Take a deep breath, explorers, the right path is near.",
+  "Not that way! Even Indiana Jones took a wrong turn now and then. Try another place.",
+  "The charts have no mark there. Think like a Roman scout: where did the clue point?",
+  "A cold wind blows from the wrong direction. Warm up your brains and try again!",
+  "The Codex flickers: \"Close your eyes, remember your riddle, and try once more.\"",
+  "Mistakes are part of every treasure hunt. Read the clue again and set a new course!",
+  "The lantern wobbles, but it has not gone out. You can do this, explorers. Try again!",
+  "Da Vinci crossed out hundreds of drawings before he found the right one. Cross this out and try another!"
+];
+const DEST_NUDGE = " Hint: read your last riddle again. It points to the place.";
+
+/* ---------- helpers ---------- */
+const $ = (s,r=document)=>r.querySelector(s);
+const REDUCED = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const norm = s => s.toUpperCase().replace(/[^A-Z0-9]/g,'');
+const isRight = (n,v)=> S[n].answers.includes(btoa(norm(v)));
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+const FRESH = ()=>({v:6, started:false, stage:2, hints:{}, wrong:{}, t0:0, el:0, run:0, subs:{}, done:false, pending:0, destWrong:0});
+let state = FRESH();
+let lastWrong = -1, revealTimer = 0;
+
+function save(){
+  try{ localStorage.setItem('corinium-quest', JSON.stringify(state)); }catch(e){}
+  try{ window.claude?.hot?.snapshot(()=>state); }catch(e){}
+}
+/* ---------- clock (pausable) ---------- */
+const elapsed = ()=> (state.el||0) + (state.run ? Date.now()-state.run : 0);
+function startClock(){ if(!state.t0){ state.t0=Date.now(); state.run=Date.now(); state.el=0; } }
+function stopClock(){ if(state.run){ state.el=(state.el||0)+(Date.now()-state.run); state.run=0; } }
+function showPause(){
+  const mins=Math.floor(elapsed()/60000);
+  let o=$('#pause'); if(!o){ o=document.createElement('div'); o.id='pause'; document.body.appendChild(o); }
+  o.innerHTML=`<div class="pbox"><span class="pk">Time is paused</span><h2>The sands are still</h2><p>Rest, explorers. Your clock is waiting.</p><p class="pt">Time so far: <b>${mins}</b> min</p><button class="go" id="resume">Resume</button></div>`;
+  o.classList.add('on');
+  $('#resume').onclick=resumeClock;
+}
+function askRestart(){
+  let o=$('#rsc'); if(!o){ o=document.createElement('div'); o.id='rsc'; document.body.appendChild(o); }
+  o.innerHTML=`<div class="pbox"><span class="pk">Start over?</span><h2>Begin again</h2><p>All progress and the clock will be reset.</p><div class="brow" style="margin-top:20px"><button class="go" id="rsyes">Restart</button><button class="ghost" id="rsno">Keep playing</button></div></div>`;
+  o.classList.add('on');
+  $('#rsno').onclick=()=>o.classList.remove('on');
+  $('#rsyes').onclick=()=>{ o.classList.remove('on'); $('#rs').hidden=true; $('#pz').hidden=true; $('#pause')?.classList.remove('on'); state=FRESH(); save(); viewIntro(); };
+}
+function pauseClock(){ stopClock(); save(); showPause(); }
+function resumeClock(){ if(state.t0 && !state.run) state.run=Date.now(); save(); $('#pause')?.classList.remove('on'); }
+function load(d){
+  let s = (d && typeof d.stage==='number') ? d : null;
+  if(!s){ try{ s = JSON.parse(localStorage.getItem('corinium-quest')||'null'); }catch(e){} }
+  if(s && s.v===6 && typeof s.stage==='number'){ if(s.t0 && s.run===undefined){ s.el=0; s.run=s.t0; } state = Object.assign(state,s); }
+}
+
+/* word-by-word magic reveal; returns html and updates running delay */
+function words(text, ctx, step=34){
+  let bold=false, out=[];
+  for (let tok of text.split(' ')){
+    if(tok.startsWith('**')){bold=true;tok=tok.slice(2);}
+    let endBold=false;
+    if(tok.includes('**')){endBold=true;
+      const [a,z]=tok.split('**');
+      tok=bold?`<b>${a}</b>${z}`:tok.replace('**','');
+      bold=false;
+      const d=Math.min(ctx.c*step,9000);
+      out.push(`<span class="w" style="--d:${d}ms">${tok}</span>`); ctx.c++; continue;
+    }
+    const d=Math.min(ctx.c*step,9000);
+    out.push(`<span class="w" style="--d:${d}ms">${bold?'<b>'+tok+'</b>':tok}</span>`);
+    ctx.c++;
+    if(endBold) bold=false;
+  }
+  return out.join(' ');
+}
+function chars(text, ctx, step=55){
+  return text.split(' ').map(word=>'<span style="white-space:nowrap">'+[...word].map(ch=>{
+    const d=ctx.c*step; ctx.c++;
+    return `<span class="w" style="--d:${d}ms">${ch}</span>`;
+  }).join('')+'</span>').join(' ');
+}
+
+/* ---------- views ---------- */
+const view = $('#view');
+async function swap(html, after){
+  if(!REDUCED){ view.classList.add('out'); await sleep(450); }
+  view.classList.remove('out');
+  view.innerHTML = html;
+  view.classList.remove('in'); void view.offsetWidth; view.classList.add('in');
+  window.scrollTo({top:0});
+  after && after();
+}
+
+const DETECTOR_SVG = `<svg class="dicon" viewBox="0 0 64 64" width="84" height="84" aria-hidden="true" fill="none" stroke="#7a5a22" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(32 32) scale(.92) translate(-32 -32) rotate(45 32 32)"><path d="M32 60L24.5 41Q32 36.5 39.5 41z"/><path d="M32 37V26"/><rect x="28.5" y="6" width="7" height="20" rx="3.2"/></g><g transform="translate(32 32) scale(.92) translate(-32 -32) rotate(-45 32 32)"><rect x="29" y="6" width="6" height="19" rx="3"/><path d="M28 25h8v6h-8z"/><path d="M28 31l-2.5 25h13L36 31"/><path d="M30.5 40v14M33.5 40v14" opacity=".6"/></g></svg>`;
+const SEAL_SVG = (txt='C')=>`<svg class="seal" viewBox="0 0 120 120" aria-hidden="true">
+ <defs><radialGradient id="wx" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#c2473a"/><stop offset=".6" stop-color="#8c2a21"/><stop offset="1" stop-color="#4f130e"/></radialGradient></defs>
+ <path d="M60 4c9 0 13 8 22 8s16 4 18 13 10 13 10 22-8 14-8 22 6 15 1 22-14 6-20 12-12 15-23 15-17-9-24-15-17-4-21-12 0-16-4-22-10-14-7-22 12-12 17-18 8-14 16-16 11-9 20-9z" fill="url(#wx)"/>
+ <circle cx="60" cy="60" r="38" fill="none" stroke="#e4b7a8" stroke-opacity=".45" stroke-width="2"/>
+ <circle cx="60" cy="60" r="31" fill="none" stroke="#3b0c08" stroke-opacity=".5" stroke-width="1.5"/>
+ ${txt==='KEY'
+  ?`<g transform="translate(60 60) rotate(40) scale(.78) translate(-60 -60)" fill="#e9b9a8" fill-opacity=".85"><path fill-rule="evenodd" d="M60 31a12 12 0 1 1 0 24a12 12 0 1 1 0-24zM60 37a6 6 0 1 0 0 12a6 6 0 1 0 0-12z"/><rect x="57.5" y="54" width="5" height="35" rx="1.5"/><rect x="62" y="76" width="10" height="4.5" rx="1.2"/><rect x="62" y="67" width="7" height="4.5" rx="1.2"/></g>`
+  :`<text x="60" y="73" text-anchor="middle" font-family="Cinzel,serif" font-weight="700" font-size="40" fill="#e9b9a8" fill-opacity=".85">${txt}</text>`}</svg>`;
+
+function viewIntro(){
+  $('#hud').classList.remove('on');
+  swap(`<div class="intro">
+    <span class="kicker fade" style="--d:300ms">Cirencester</span>
+    <h1 aria-label="Aurum Nostrum">${chars('AURUM',{c:0},60)}<br>${chars('NOSTRUM',{c:5},60)}</h1>
+    <p class="sub fade" style="--d:1500ms">Many riddles. One team.</p>
+    <p class="greet fade" style="--d:2100ms">Welcome, <b>Professor Alastair</b>,<br>and <b>Assistant Lev</b>.</p>
+    <div class="fade" style="--d:3000ms"><button class="sealbtn" id="open" aria-label="Break the seal">${SEAL_SVG('KEY')}</button></div>
+    <span class="tap fade" style="--d:3300ms">Break the seal</span>
+  </div>`, ()=>{
+    $('#open').onclick = async e=>{
+      burst(e.clientX||innerWidth/2, e.clientY||innerHeight/2, 60);
+      state.started=true; startClock(); save();
+      viewStage();
+    };
+  });
+}
+
+/* Every step counts: riddles and course checks alike. */
+function seq(){
+  const a=[];
+  for(let n=1;n<=11;n++){
+    if(S[n].isCheck){ a.push({t:'d',n}); continue; }
+    a.push({t:'r',n});
+    if(S[n].dest) a.push({t:'d',n});
+  }
+  return a;
+}
+function stepPos(){
+  const a=seq();
+  if(state.done) return a.length+1;
+  const i = state.pending ? a.findIndex(x=>x.t==='d'&&x.n===state.pending) : a.findIndex(x=>x.t==='r'&&x.n===state.stage);
+  return i<0 ? 1 : i+1;
+}
+function hudUpdate(popFrag){
+  const dots = $('#dots'), L=seq().length, pos=stepPos();
+  dots.innerHTML = Array.from({length:L},(_,i)=>{
+    const k=i+1; return `<i class="dot ${state.done||k<pos?'done':k===pos?'now':''}"></i>`;
+  }).join('');
+  dots.setAttribute('aria-label',`Step ${Math.min(pos,L)} of ${L}`);
+  $('#chap').textContent = state.done ? 'Vault' : `Step ${pos}/${L}`;
+  const got = Object.keys(FRAGMENT_AT).filter(n=>state.done||+n<state.stage).map(n=>FRAGMENT_AT[n]);
+  const gotPos = got.map(f=>FRAG_POS[f]), popPos = popFrag===undefined?-1:FRAG_POS[popFrag];
+  document.querySelectorAll('.frag').forEach((el,i)=>{
+    el.classList.toggle('got', gotPos.includes(i));
+    if(popPos===i){ el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  });
+  $('#pz').hidden = !!state.done || !state.t0;
+  $('#rs').hidden = !state.started;
+  $('#hud').classList.add('on');
+}
+
+const COMPASS_SVG = `<svg class="compass" id="compass" viewBox="0 0 120 120" aria-hidden="true">
+  <circle cx="60" cy="60" r="54" fill="none" stroke="#8c2a21" stroke-width="2"/>
+  <circle cx="60" cy="60" r="46" fill="none" stroke="#5a3a1a" stroke-opacity=".5" stroke-dasharray="2 5"/>
+  <text x="60" y="20" text-anchor="middle" font-family="Cinzel,serif" font-weight="700" font-size="13" fill="#8c2a21">N</text>
+  <g class="needle"><path d="M60 24L67 60L60 56L53 60Z" fill="#8c2a21"/><path d="M60 96L67 60L60 64L53 60Z" fill="#3a2410"/></g>
+  <circle cx="60" cy="60" r="4" fill="#d3a24b" stroke="#3a2410"/></svg>`;
+
+function viewDest(){
+  const n=state.pending, d=S[n].dest, ctx={c:0};
+  hudUpdate();
+  const html = `<article class="card" id="card">
+    ${COMPASS_SVG}
+    <h1 class="title" aria-label="${d.title}">${chars(d.title,ctx,45)}</h1><div class="rule fade" style="--d:${ctx.c*45}ms"></div>
+    <p class="t center">${words(d.prompt,ctx,36)}</p>
+    <form class="ans" id="form" autocomplete="off">
+      <label for="answer">Next destination</label>
+      <div class="row"><input id="answer" name="answer" type="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Place..."><button class="go" type="submit">Set course</button></div>
+      <div class="msg" id="msg" role="status"></div>
+    </form>
+    ${d.hints&&d.hints.length?'<section class="hints ans" aria-label="Hints"><h2>Hint lanterns</h2><div class="hbtns" id="hbtns"></div><div class="hlist" id="hlist"></div></section>':''}</article>`;
+  const total = Math.min(ctx.c*36,9000)+900;
+  swap(html, ()=>{
+    const card=$('#card');
+    if(REDUCED){ card.classList.add('instant','ready'); } else { revealTimer=setTimeout(()=>card.classList.add('ready'),total); }
+    card.addEventListener('pointerdown',e=>{ if(e.target.closest('input,button'))return; card.classList.add('instant','ready'); });
+    $('#answer').addEventListener('input',()=>$('#answer').classList.remove('bad'));
+    renderHints();
+    $('#form').addEventListener('submit',async e=>{
+      e.preventDefault();
+      const inp=$('#answer'), key=norm(inp.value);
+      if(!key){ setMsg("The compass needs a destination. Type a place name!"); return; }
+      if(d.answers.includes(btoa(key))){
+        inp.blur(); inp.disabled=true;
+        $('#compass').classList.add('lock');
+        const r=card.getBoundingClientRect();
+        burst(r.left+r.width/2, r.top+80, 70);
+        state.pending=0; state.destWrong=0; if(S[n].isCheck) state.stage=n+1; save();
+        if(!REDUCED) await sleep(1300);
+        const c2={c:0}, w=d.win;
+        swap(`<article class="card center">
+           <h1 class="title" aria-label="${w.title}">${chars(w.title.toUpperCase(),c2,45)}</h1><div class="rule"></div>
+           <p class="t">${words(w.text,c2,36)}</p>
+           <div class="reward fade" style="--d:${c2.c*36}ms">Destination confirmed<br><span class="dname">${d.place}</span></div>
+           <button class="go fade" id="next" style="--d:${c2.c*36+600}ms;width:100%">Onward</button>
+         </article>`, ()=>{ $('#next').onclick=()=>viewStage(); });
+        return;
+      }
+      state.destWrong=(state.destWrong||0)+1; save();
+      card.classList.remove('shake','flick'); void card.offsetWidth; card.classList.add('shake','flick');
+      inp.classList.add('bad');
+      if(navigator.vibrate){ try{navigator.vibrate(120);}catch(e){} }
+      let i; do{ i=Math.floor(Math.random()*WRONG_DEST.length); }while(i===lastWrong);
+      lastWrong=i;
+      setMsg(WRONG_DEST[i] + (state.destWrong%2===0 ? DEST_NUDGE : ''));
+      renderHintsKeepOpen();
+    });
+  });
+}
+
+function progHtml(st,sub,newIdx){
+  return `<div class="prog" aria-label="Letters found">${st.parts.slice(0,sub).map((q,i)=>`<span class="lt${i===newIdx?' new':''}">${q.ans}</span>`).join('')}</div>`;
+}
+/* Next stanza of a multi-letter step: redraw only the verse text and the found letters, not the whole card. */
+function nextPart(n,st,sub){
+  const card=$('#card'), form=$('#form'), ctx={c:0};
+  card.classList.remove('instant','shake','flick');
+  card.querySelector('.pre')?.remove();
+  card.querySelector('.verse').innerHTML = st.parts[sub].lines.map(l=>`<span class="l">${words(l,ctx,38)}</span>`).join('');
+  form.querySelector('.prog')?.remove();
+  form.insertAdjacentHTML('afterbegin', progHtml(st,sub,sub-1));
+  const inp=$('#answer'); inp.value=''; inp.classList.remove('bad');
+  $('#msg').classList.remove('show');
+}
+function viewStage(){
+  if(state.pending) return viewDest();
+  if(S[state.stage] && S[state.stage].isCheck){ state.pending=state.stage; save(); return viewDest(); }
+  const n = state.stage, st = S[n], ctx={c:0};
+  const ttl = (st.draft && !st.keepTitle) ? 'STEP '+stepPos() : st.title;
+  hudUpdate();
+  let html = `<article class="card" id="card"><div id="riddle">`;
+  if(st.draft) html += `<span class="draft">Preview draft</span>`;
+  html += `<h1 class="title" aria-label="${ttl}">${chars(ttl,ctx,45)}</h1><div class="rule fade" style="--d:${ctx.c*45}ms"></div>`;
+  ctx.c += 4;
+  const sub = st.parts ? Math.min((state.subs&&state.subs[n])||0, st.parts.length-1) : 0;
+  const blocks = st.parts ? [...(st.intro&&sub===0?[{k:'p',text:st.intro,cls:'pre'}]:[]),{k:'verse',lines:st.parts[sub].lines}] : st.blocks;
+  for(const b of blocks){
+    if(b.k==='verse'){
+      html += `<p class="verse">`+b.lines.map(l=>`<span class="l">${words(l,ctx,38)}</span>`).join('')+`</p>`; ctx.c+=5;
+    } else if(b.k==='note'){
+      html += `<div class="note"><span class="who fade" style="--d:${ctx.c*34}ms">${b.who}</span>${words(b.text,ctx)}</div>`; ctx.c+=4;
+    } else if(b.k==='p'){
+      html += `<p class="t${b.cls?' '+b.cls:''}">${words(b.text,ctx)}</p>`; ctx.c+=4;
+    } else if(b.k==='cipher'){
+      html += `<div class="tiles" role="group" aria-label="Scrambled letters">`+[...b.letters].map((ch,i)=>`<button class="tile" data-l="${ch}" style="--d:${(ctx.c+i*7)*34}ms" aria-label="Letter ${ch}">${ch}</button>`).join('')+`</div>`; ctx.c+=b.letters.length*7+4;
+    }
+  }
+  const total = Math.min(ctx.c*34,9000)+900;
+  if(st.task){
+    html += `</div><div class="ans"><button class="go" id="taskdone" type="button" style="width:100%">${st.btn||'Onward'}</button></div></article>`;
+  } else {
+  html += `</div>
+   <form class="ans${st.maxlen===1?' one':''}" id="form" autocomplete="off">
+     ${st.parts&&sub>0?progHtml(st,sub,-1):''}
+     <label for="answer">${st.label||'Find the answer'}</label>
+     <div class="row"><input id="answer" name="answer" type="text" inputmode="${st.numeric?'numeric':'text'}"${st.maxlen?` maxlength="${st.maxlen}"`:''} autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="${st.ph||'Type here...'}"><button class="go" type="submit">${st.goText||'Unseal'}</button></div>
+     <div class="msg" id="msg" role="status"></div>
+   </form>
+   ${st.hints.length?'<section class="hints ans" aria-label="Hints"><h2>Hint lanterns</h2><div class="hbtns" id="hbtns"></div><div class="hlist" id="hlist"></div></section>':''}`;
+  if(st.tool==='caesar') html += `<div class="tool ans"><button class="tbtn" id="wbtn" aria-expanded="false">Open the cipher wheel</button><div class="wheel" id="wheel"></div></div>`;
+  html += `</article>`;
+  }
+
+  swap(html, ()=>{
+    const card = $('#card');
+    const ready = ()=>{ clearTimeout(revealTimer); card.classList.add('ready'); };
+    if(REDUCED){ card.classList.add('instant'); ready(); }
+    else { revealTimer = setTimeout(ready,total); }
+    $('#riddle').addEventListener('pointerdown',e=>{ if(e.target.closest('button'))return; card.classList.add('instant'); ready(); });
+    if(st.task){
+      $('#taskdone').onclick=()=>{
+        const r=card.getBoundingClientRect();
+        burst(r.left+r.width/2, r.top+Math.min(r.height/2,260), 70);
+        const frag=FRAGMENT_AT[n];
+        if(st.final){ state.done=true; state.stage=n+1; state.pending=0; save(); return viewFinale(); }
+        state.stage=n+1; state.pending=0; state.destWrong=0; save();
+        hudUpdate(frag); viewStage();
+      };
+      return;
+    }
+    $('#form').addEventListener('submit',e=>{ e.preventDefault(); submit(); });
+    $('#answer').addEventListener('input',()=>$('#answer').classList.remove('bad'));
+    renderHints();
+    if(st.tool==='caesar') initWheel();
+  });
+}
+
+function hctx(){
+  if(state.pending){ const d=S[state.pending].dest; return {key:'d'+state.pending, list:(d&&d.hints)||[], wr:()=>state.destWrong||0}; }
+  const n=state.stage; return {key:n, list:S[n].hints, wr:()=>state.wrong[n]||0};
+}
+function renderHints(){
+  const h=hctx(), used=state.hints[h.key]||0;
+  if(!$('#hbtns')) return;
+  $('#hbtns').innerHTML = h.list.map((x,i)=>{
+    const cls = i<used?'used':i===used?'next':'';
+    const glow = i===used && h.wr()>=3 ? ' glow':'';
+    return `<button class="hb ${cls}${glow}" data-i="${i}" ${i>used?'disabled':''} aria-label="Hint ${i+1}: ${x.name}"><span class="n">${ROMAN[i+1]}</span><span class="s">${x.name}</span></button>`;
+  }).join('');
+  $('#hlist').innerHTML = h.list.slice(0,used).map((x,i)=>`<div class="hint"><span class="hh">Hint ${ROMAN[i+1]} · ${x.name}</span>${x.text}</div>`).join('');
+  document.querySelectorAll('.hb').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.i, u=state.hints[h.key]||0;
+    if(i!==u) return;
+    openHint(i);
+  });
+}
+async function openHint(i){
+  const h=hctx(), list=$('#hlist');
+  const el=document.createElement('div'); el.className='hint';
+  el.innerHTML=`<span class="hh"><span class="lantern"></span>Lighting the lantern...</span>`;
+  list.appendChild(el);
+  if(!REDUCED) await sleep(1300);
+  state.hints[h.key]=i+1; save();
+  const ctx={c:0};
+  el.innerHTML=`<span class="hh">Hint ${ROMAN[i+1]} · ${h.list[i].name}</span>${words(h.list[i].text,ctx,40)}`;
+  document.querySelectorAll('.hb').forEach(b=>{
+    const k=+b.dataset.i; b.classList.remove('next','glow');
+    if(k<=i){b.classList.add('used');} else if(k===i+1){b.disabled=false;b.classList.add('next');}
+  });
+  el.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'nearest'});
+}
+
+function setMsg(t){
+  const m=$('#msg'); m.classList.remove('show'); void m.offsetWidth;
+  m.textContent=t; m.classList.add('show');
+}
+function submit(){
+  const inp=$('#answer'), v=inp.value, n=state.stage, st=S[n];
+  const key=norm(v);
+  if(!key){ setMsg(EMPTY); return; }
+  if(st.parts){
+    const sub=(state.subs&&state.subs[n])||0, last=sub>=st.parts.length-1;
+    if(key===st.parts[sub].ans){
+      inp.blur();
+      if(last) return win();
+      state.subs=state.subs||{}; state.subs[n]=sub+1; save();
+      const r=$('#card').getBoundingClientRect(); burst(r.left+r.width/2, r.top+Math.min(r.height/2,260), 60);
+      return nextPart(n,st,sub+1);
+    }
+  } else if(isRight(n,v)){ inp.blur(); return st.inline ? showInline(n,st) : win(); }
+  state.wrong[n]=(state.wrong[n]||0)+1; save();
+  const card=$('#card');
+  card.classList.remove('shake','flick'); void card.offsetWidth; card.classList.add('shake','flick');
+  inp.classList.add('bad');
+  if(navigator.vibrate){ try{navigator.vibrate(120);}catch(e){} }
+  let msg = st.near && st.near[key];
+  if(!msg){
+    let i; do{ i=Math.floor(Math.random()*WRONG.length); }while(i===lastWrong);
+    lastWrong=i; msg=WRONG[i];
+    if(state.wrong[n]%3===0 && (state.hints[n]||0)<st.hints.length) msg += ' '+NUDGE;
+  }
+  setMsg(msg);
+  renderHintsKeepOpen();
+}
+function renderHintsKeepOpen(){
+  const h=hctx(), used=state.hints[h.key]||0;
+  document.querySelectorAll('.hb').forEach(b=>{
+    if(+b.dataset.i===used) b.classList.toggle('glow',h.wr()>=3);
+  });
+}
+function showInline(n,st){
+  const w=st.win, form=$('#form'), card=$('#card');
+  if(form.dataset.solved) return; form.dataset.solved='1';
+  const r=card.getBoundingClientRect(); burst(r.left+r.width/2, r.top+Math.min(r.height/2,260), 90);
+  $('#answer').disabled=true; form.querySelector('.go').disabled=true;
+  $('#msg').classList.remove('show'); $('#msg').textContent='';
+  const ctx={c:0};
+  const box=document.createElement('div'); box.className='inl';
+  box.innerHTML=`<p class="verse">`+w.verse.map(l=>`<span class="l">${words(l,ctx,38)}</span>`).join('')+`</p>`+
+    (w.icon==='detector'?`<div class="dwrap fade" style="--d:${ctx.c*38+200}ms">${DETECTOR_SVG}</div>`:'')+
+    `<button class="go fade" id="inext" type="button" style="--d:${ctx.c*38+400}ms;width:100%">Onward</button>`;
+  form.appendChild(box);
+  $('#inext').onclick=()=>{
+    const frag=FRAGMENT_AT[n];
+    state.stage=n+1; state.pending=st.dest?n:0; state.destWrong=0; save();
+    hudUpdate(frag); viewStage();
+  };
+  box.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'center'});
+}
+async function win(){
+  const n=state.stage, st=S[n], card=$('#card');
+  const r=card.getBoundingClientRect();
+  burst(r.left+r.width/2, r.top+Math.min(r.height/2,260), 90);
+  const frag = FRAGMENT_AT[n];
+  if(n===11){ state.done=true; state.stage=12; save(); return viewFinale(); }
+  state.stage=n+1; state.pending = st.dest ? n : 0; state.destWrong=0; save();
+  hudUpdate(frag);
+  if(!REDUCED) await sleep(700);
+  const win = st.win || {title:'The Way Opens', text:rnd(GENERIC_WIN)};
+  const ctx={c:0};
+  swap(`<article class="card center">
+     <div class="seal drop-wrap">${SEAL_SVG('✓')}</div>
+     <h1 class="title" aria-label="${win.title}">${chars(win.title.toUpperCase(),ctx,45)}</h1><div class="rule"></div>
+     <p class="t">${words(win.text,ctx,36)}</p>
+     ${win.icon==='detector'?`<div class="dwrap fade" style="--d:${ctx.c*36}ms">${DETECTOR_SVG}</div>`:''}
+     ${win.verse?`<p class="verse">${win.verse.map(l=>`<span class="l">${words(l,ctx,38)}</span>`).join('')}</p>`:''}
+     ${win.reward?`<div class="reward fade" style="--d:${ctx.c*36}ms">${win.reward}</div>`:frag!==undefined?`<div class="reward fade" style="--d:${ctx.c*36}ms">Map fragment ${ROMAN[frag+1]} of IV is yours</div>`:''}
+     <button class="go fade" id="next" style="--d:${ctx.c*36+500}ms;width:100%">Onward</button>
+   </article>`, ()=>{
+    document.querySelector('.seal').classList.add('drop');
+    $('#next').onclick=()=>viewStage();
+  });
+}
+
+function viewFinale(){
+  stopClock(); save(); $('#pause')?.classList.remove('on');
+  hudUpdate();
+  const total=Object.values(state.hints).reduce((a,b)=>a+b,0);
+  const mins=state.t0?Math.max(1,Math.round(elapsed()/60000)):0;
+  const ctx={c:0};
+  swap(`<article class="card center">
+    ${SEAL_SVG('KEY')}
+    <h1 class="title" aria-label="The Vault Opens">${chars('THE VAULT OPENS',ctx,50)}</h1><div class="rule"></div>
+    <p class="t congrats">${words('Congratulations, **Professor Alastair** and **Assistant Lev**! Your patience, courage and quick thinking carried you through every riddle.',ctx,38)}</p>
+    <p class="t">${words('The Adventure is complete. The treasure of Aurum Nostrum is yours.',ctx,38)}</p>
+    <div class="stat fade" style="--d:${ctx.c*38}ms"><div>Hints used<b>${total}</b></div>${mins?`<div>Minutes<b>${mins}</b></div>`:''}</div>
+  </article>`, ()=>{
+    document.querySelector('.seal').classList.add('drop');
+    const bursts=[0,500,1100,1800];
+    bursts.forEach(t=>setTimeout(()=>burst(innerWidth*(0.25+Math.random()*0.5),innerHeight*(0.2+Math.random()*0.3),80),t));
+  });
+}
+
+/* ---------- cipher wheel (helper tool) ---------- */
+function initWheel(){
+  const wheel=$('#wheel'), btn=$('#wbtn'); let shift=0, sel='';
+  const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const draw=()=>{
+    const m=((shift%26)+26)%26;
+    let rows=['',''];
+    for(let i=0;i<26;i++){
+      const o=A[(i+m)%26], g=i<13?0:1;
+      const hl = sel && o===sel ? ' hl':'';
+      rows[g]+=`<span class="o${hl}">${o}</span>`;
+    }
+    let inner=['',''];
+    for(let i=0;i<26;i++){
+      const o=A[(i+m)%26], g=i<13?0:1;
+      inner[g]+=`<span class="p${sel&&o===sel?' hl':''}">${A[i]}</span>`;
+    }
+    wheel.innerHTML=`<p>Turn the outer ring to your Key. Tap a scrambled letter above to find it on the ring. The letter right beneath it is the decoded one. To walk the other way, turn the ring the other way.</p>
+      <div class="wctl"><button type="button" id="wm" aria-label="Turn ring back">−</button><output>Ring: ${shift>0?'+':''}${shift}</output><button type="button" id="wp" aria-label="Turn ring forward">+</button></div>
+      <div class="grid" aria-hidden="true">${rows[0]}${inner[0]}</div><div class="grid" aria-hidden="true">${rows[1]}${inner[1]}</div>`;
+    $('#wm').onclick=()=>{shift=Math.max(-25,shift-1);draw();};
+    $('#wp').onclick=()=>{shift=Math.min(25,shift+1);draw();};
+  };
+  draw();
+  btn.onclick=()=>{
+    const open=wheel.classList.toggle('open');
+    btn.setAttribute('aria-expanded',open); btn.textContent=open?'Close the cipher wheel':'Open the cipher wheel';
+  };
+  document.querySelectorAll('.tile').forEach(t=>t.onclick=()=>{
+    sel = sel===t.dataset.l?'':t.dataset.l;
+    document.querySelectorAll('.tile').forEach(x=>x.classList.toggle('sel',x.dataset.l===sel));
+    draw();
+  });
+}
+
+/* ---------- organizer jump menu (preview only) ---------- */
+function buildFoot(){
+  $('#app').insertAdjacentHTML('beforeend',`<footer id="foot"><details><summary>Organizer preview</summary>
+    <div class="legend"><i class="l1"></i>not written yet<i class="l2"></i>course check<i class="l3"></i>played offline</div>
+    <div class="jump" id="jump"></div></details></footer>`);
+  S[1].offline = true;
+  const steps=[];
+  seq().forEach((x,i)=>{
+    const k=i+1;
+    if(x.t==='d') steps.push({t:'d', chk:!!S[x.n].isCheck, n:x.n, label:k+' → '+S[x.n].dest.place});
+    else steps.push({t:'r', n:x.n, label:String(k), off:!!S[x.n].offline, todo:!S[x.n].offline && !!S[x.n].draft});
+  });
+  steps.push({t:'f', label:'Vault'});
+  const j=$('#jump');
+  const cls=x=>(x.t==='d'?'dst ':'')+(x.todo?'todo ':'')+(x.off?'off ':'');
+  j.innerHTML=steps.map((x,i)=>`<button data-i="${i}" class="${cls(x)}"${x.off?' disabled':''} aria-label="${x.t==='d'?'Course check: '+S[x.n].dest.place:x.t==='f'?'Finale':'Step '+x.label+(x.off?' (offline)':x.todo?' (not written yet)':'')}">${x.label}</button>`).join('');
+  const mark=()=>{
+    j.querySelectorAll('button').forEach(b=>{
+      const x=steps[+b.dataset.i]; if(!x) return;
+      let cur=false;
+      if(state.done) cur = x.t==='f';
+      else if(state.pending) cur = x.t==='d' && x.n===state.pending;
+      else cur = x.t==='r' && x.n===state.stage;
+      b.classList.toggle('cur',cur);
+    });
+  };
+  j.onclick=e=>{
+    const b=e.target.closest('button'); if(!b||b.disabled)return;
+    const i=+b.dataset.i;
+    if(i===-1){ state=FRESH(); save(); $('#pause')?.classList.remove('on'); mark(); return viewIntro(); }
+    const x=steps[i];
+    state.started=true; startClock(); if(!state.run && !state.done) state.run=Date.now(); $('#pause')?.classList.remove('on');
+    if(x.t==='f'){ state.done=true; state.stage=12; state.pending=0; save(); mark(); return viewFinale(); }
+    state.done=false;
+    if(x.t==='d'){ state.stage=x.chk?x.n:x.n+1; state.pending=x.n; }
+    else { state.stage=x.n; state.pending=0; (state.subs=state.subs||{})[x.n]=0; }
+    save(); mark(); viewStage();
+  };
+  mark();
+  new MutationObserver(mark).observe($('#chap'),{childList:true,characterData:true,subtree:true});
+}
+
+/* ---------- dust and sparks ---------- */
+const cv=$('#dust'), cx=cv.getContext('2d'); let W=0,H=0,DPR=1; const P=[]; let running=true;
+function size(){ DPR=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; cv.width=W*DPR; cv.height=H*DPR; cx.setTransform(DPR,0,0,DPR,0,0); }
+addEventListener('resize',size); size();
+const mote=()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.4,vy:-(Math.random()*.15+.04),vx:(Math.random()-.5)*.12,a:Math.random()*Math.PI*2,s:Math.random()*.02+.005,spark:false});
+const AMBIENT = REDUCED?0:(W<500?36:60);
+for(let i=0;i<AMBIENT;i++) P.push(mote());
+function burst(x,y,n){
+  if(REDUCED) return;
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2, v=Math.random()*5+1.5;
+    P.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-1.5,r:Math.random()*2.2+.8,life:1,spark:true,hue:38+Math.random()*16});
+  }
+}
+function frame(){
+  if(!running) return;
+  cx.clearRect(0,0,W,H);
+  for(let i=P.length-1;i>=0;i--){
+    const p=P[i];
+    if(p.spark){
+      p.vy+=.09; p.vx*=.985; p.x+=p.vx; p.y+=p.vy; p.life-=.014;
+      if(p.life<=0){P.splice(i,1);continue;}
+      cx.globalAlpha=Math.max(p.life,0); cx.fillStyle=`hsl(${p.hue},95%,68%)`;
+      cx.shadowColor='#ffcf66'; cx.shadowBlur=8;
+    } else {
+      p.a+=p.s; p.x+=p.vx; p.y+=p.vy;
+      if(p.y<-5){p.y=H+5;p.x=Math.random()*W;} if(p.x<-5)p.x=W+5; if(p.x>W+5)p.x=-5;
+      cx.globalAlpha=.25+.35*Math.abs(Math.sin(p.a)); cx.fillStyle='#f6dc92'; cx.shadowBlur=0;
+    }
+    cx.beginPath(); cx.arc(p.x,p.y,p.r,0,6.283); cx.fill();
+  }
+  cx.globalAlpha=1; cx.shadowBlur=0;
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange',()=>{ running=!document.hidden; if(running) requestAnimationFrame(frame); });
+if(!REDUCED) requestAnimationFrame(frame);
+
+/* ---------- backdrop ticks ---------- */
+(()=>{ let s=''; for(let i=0;i<72;i++){ const a=i*5; s+=`<line x1="0" y1="-190" x2="0" y2="${i%6===0?-180:-185}" transform="rotate(${a})"/>`; } $('#ticks').innerHTML=s; })();
+
+/* ---------- start ---------- */
+function start(d){
+  load(d);
+  if(/org/.test(location.hash+location.search)) buildFoot();
+  if(state.done){ viewFinale(); }
+  else if(state.started){ viewStage(); if(!state.run) showPause(); }
+  else { viewIntro(); }
+}
+$('#pz').onclick=pauseClock;
+$('#rs').onclick=askRestart;
+(()=>{ let n=0,t=0; $('#chap').addEventListener('click',()=>{ const now=Date.now(); n = now-t<1500 ? n+1 : 1; t=now; if(n>=5 && !$('#foot')){ buildFoot(); $('#foot').querySelector('details').open=true; } }); })();
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
